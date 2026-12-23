@@ -1,0 +1,11 @@
+/* Page-level styles for the stand-alone test app. Talk styles live in src/talk/talk.css. */
+html, body, #root { height: 100%; margin: 0; }
+body {
+  background: radial-gradient(1200px 700px at -10% -10%, rgba(29,78,216,.28), transparent 60%),
+              radial-gradient(1000px 700px at 110% 110%, rgba(255,138,31,.18), transparent 60%), #070a1c;
+  background-attachment: fixed;
+  color: #eef2ff;
+  font: 15px/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
