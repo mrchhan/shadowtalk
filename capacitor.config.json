@@ -1,0 +1,7 @@
+{
+  "appId": "com.thecreativeshadow.shadowtalk",
+  "appName": "Shadow Talk",
+  "webDir": "dist",
+  "backgroundColor": "#070a1c",
+  "android": { "allowMixedContent": false }
+}

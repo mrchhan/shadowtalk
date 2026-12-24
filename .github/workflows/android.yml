@@ -1,0 +1,53 @@
+name: Android test build
+
+# Builds a test APK (debug build, for sideloading on test phones) and runs the tests.
+# Download it from the run's "Artifacts" section: ShadowTalk-test-apk.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Screen logic tests
+        run: npm test
+
+      - name: Build the app screens
+        run: npm run build
+
+      - name: Copy the screens into the Android project
+        run: npx cap sync android
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      # GitHub's Ubuntu runners come with the Android SDK installed (ANDROID_HOME);
+      # Gradle fetches the exact platform version it needs.
+      - name: Check the Android SDK
+        run: test -d "$ANDROID_HOME" && echo "Android SDK at $ANDROID_HOME"
+
+      - name: Engine tests and test APK
+        working-directory: android
+        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ShadowTalk-test-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
