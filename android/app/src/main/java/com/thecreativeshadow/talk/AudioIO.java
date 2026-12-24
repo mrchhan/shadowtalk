@@ -132,8 +132,15 @@ final class AudioIO {
         }
     }
 
-    /** Someone started talking: buffer a little before playing to ride out Wi-Fi and Bluetooth jitter. */
-    void beginBurst() {
+    /** Frames to collect before a burst starts playing (set by beginBurst). */
+    private volatile int burstFrames = 2;
+
+    /**
+     * Someone started talking: buffer a little before playing to ride out Wi-Fi and Bluetooth jitter.
+     * `hops` is how many phones the sound passed through; each one adds a frame (40 ms) of buffer, up to 3.
+     */
+    void beginBurst(int hops) {
+        burstFrames = 2 + Math.max(0, Math.min(hops, 3));
         queue.offer(BURST_MARK);
     }
 
@@ -169,9 +176,10 @@ final class AudioIO {
                 short[] frame = queue.poll(500, TimeUnit.MILLISECONDS);
                 if (frame == null) continue;
                 if (frame == BURST_MARK) {
-                    // Wait for two frames (80 ms), or 150 ms at most, before starting.
-                    long until = System.currentTimeMillis() + 150;
-                    while (playing && queue.size() < 2 && System.currentTimeMillis() < until) Thread.sleep(10);
+                    // Wait for a couple of frames (80 ms, more for relayed sound), or a little longer at most.
+                    int frames = burstFrames;
+                    long until = System.currentTimeMillis() + frames * 40L + 70;
+                    while (playing && queue.size() < frames && System.currentTimeMillis() < until) Thread.sleep(10);
                     continue;
                 }
                 track.write(frame, 0, frame.length);

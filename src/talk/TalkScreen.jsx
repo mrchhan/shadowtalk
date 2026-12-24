@@ -89,7 +89,7 @@ export function TalkScreen({ state, clips, error, onDismissError, onLeave, onErr
           : <ul className="st-people">
               {people.map((p) => (
                 <li key={p.id} className={state.speaker && state.speaker.id === p.id ? 'st-speaking' : ''}>
-                  <span className="st-dot" />{p.name || 'Phone'} <small>{describeVia(p.via)}</small>
+                  <span className="st-dot" />{p.name || 'Phone'} <small>{describeVia(p.via, p.hops)}</small>
                 </li>
               ))}
             </ul>}

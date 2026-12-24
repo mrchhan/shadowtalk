@@ -11,6 +11,7 @@ import com.thecreativeshadow.talk.core.Floor;
 import com.thecreativeshadow.talk.core.Mesh;
 import com.thecreativeshadow.talk.core.MuLaw;
 import com.thecreativeshadow.talk.core.Packet;
+import com.thecreativeshadow.talk.core.Relay;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -49,6 +50,8 @@ final class TalkEngine implements Transport.Listener {
         final Set<String> nearbyLinks = new HashSet<>();
         long lastWifi = -PEER_TIMEOUT_MS;
         long lastRelay = -PEER_TIMEOUT_MS;
+        /** Fewest phones a recent relayed message from them passed through. */
+        int relayHops = 1;
 
         Peer(long id) {
             this.id = id;
@@ -260,12 +263,14 @@ final class TalkEngine implements Transport.Listener {
                 Peer p = peer(peerId);
                 p.nearbyLinks.add(link);
                 if (p.name.isEmpty()) p.name = peerName;
-                sendHello();
             } else {
                 linkPeer.remove(link);
                 Peer p = peers.get(peerId);
                 if (p != null) p.nearbyLinks.remove(link);
             }
+            // Tell everyone straight away, so the others stop counting on a link that is gone
+            // (or start using a new one) without waiting for the next regular hello.
+            sendHello();
             changed();
         });
     }
@@ -282,13 +287,22 @@ final class TalkEngine implements Transport.Listener {
     private void handle(String transport, String link, byte[] data, int length) {
         if (!running) return;
         Packet p = Packet.decode(data, length);
+        // My own message coming back through the mesh: never play or pass it on (no echo).
         if (p == null || p.channel != chanHash || p.sender == myId) return;
-        if (!dedupe.firstTime(p.sender, p.seq)) return;
         long now = SystemClock.elapsedRealtime();
+        boolean wifiDirect = p.hops == 0 && Transport.WIFI.equals(transport);
+        // Heard straight from them over Wi-Fi, even if a relayed copy got here first.
+        if (wifiDirect && p.type != Packet.BYE) {
+            Peer known = peers.get(p.sender);
+            if (known != null) known.lastWifi = now;
+        }
+        // Each message is used and passed on once, however many routes bring it (no loops, no double playback).
+        if (!dedupe.firstTime(p.sender, p.seq)) return;
         Peer peer = peer(p.sender);
-        if (p.ttl >= Packet.START_TTL) {
-            if (Transport.WIFI.equals(transport)) peer.lastWifi = now;
-        } else {
+        if (wifiDirect) {
+            peer.lastWifi = now;
+        } else if (p.hops > 0) {
+            if (now - peer.lastRelay >= PEER_TIMEOUT_MS || p.hops < peer.relayHops) peer.relayHops = p.hops;
             peer.lastRelay = now;
         }
         if (p.ttl > 0) forward(p, Arrays.copyOf(data, length), transport, link, now);
@@ -321,19 +335,24 @@ final class TalkEngine implements Transport.Listener {
         changed();
     }
 
-    /** Pass a message on to phones that can't hear its sender directly (one hop, see core.Mesh). */
+    /** Mesh relay: pass a message on to phones that couldn't have it yet (see core.Relay and core.Mesh). */
     private void forward(Packet p, byte[] encoded, String transport, String fromLink, long now) {
-        byte[] fwd = Packet.forwarded(encoded);
+        Set<Long> direct = new HashSet<>();
+        for (Peer other : peers.values()) if (other.direct(now)) direct.add(other.id);
+        Set<Long> want = new HashSet<>(Relay.targets(p, myId, direct, mesh, now));
+        if (want.isEmpty()) return;
+        byte[] fwd = Packet.forwarded(encoded, myId);
         List<String> targets = new ArrayList<>();
         for (String l : nearby.links()) {
             if (l.equals(fromLink)) continue;
             Long to = linkPeer.get(l);
-            if (to != null && mesh.shouldForward(p.sender, to, now)) targets.add(l);
+            if (to != null && want.contains(to)) targets.add(l);
         }
         nearby.send(fwd, targets);
+        // A Wi-Fi broadcast already reached everyone on that Wi-Fi, so never send it back there.
         if (!Transport.WIFI.equals(transport)) {
             for (Peer other : peers.values()) {
-                if (now - other.lastWifi < PEER_TIMEOUT_MS && mesh.shouldForward(p.sender, other.id, now)) {
+                if (now - other.lastWifi < PEER_TIMEOUT_MS && want.contains(other.id)) {
                     wifi.send(fwd);
                     break;
                 }
@@ -357,7 +376,8 @@ final class TalkEngine implements Transport.Listener {
             speakerBurst = p.burst;
             incoming = new ClipStore.Recording(peer.name, false, System.currentTimeMillis());
             clips.stop();
-            audio.beginBurst();
+            // Sound that came through other phones arrives less evenly, so wait a little longer before playing.
+            audio.beginBurst(p.hops);
         }
         if (pcm != null) {
             audio.play(pcm);
@@ -449,6 +469,7 @@ final class TalkEngine implements Transport.Listener {
                 if (now - p.lastWifi < PEER_TIMEOUT_MS) via.put("wifi");
                 if (via.length() == 0) via.put("relay");
                 o.put("via", via);
+                o.put("hops", p.direct(now) ? 0 : p.relayHops);
                 list.put(o);
             }
             s.put("peers", list);
