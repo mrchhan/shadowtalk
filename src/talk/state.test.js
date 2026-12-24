@@ -27,6 +27,10 @@ test('connection labels read naturally', () => {
   assert.equal(describeVia([]), '');
   assert.equal(describeVia(['wifi']), 'Wi-Fi');
   assert.equal(describeVia(['nearby', 'wifi', 'wifi']), 'Bluetooth and Wi-Fi');
+  assert.equal(describeVia(['relay']), 'via another phone');
+  assert.equal(describeVia(['relay'], 1), 'via another phone');
+  assert.equal(describeVia(['relay'], 3), 'via 3 phones');
+  assert.equal(describeVia(['wifi'], 0), 'Wi-Fi');
 });
 
 test('people are sorted by name', () => {
