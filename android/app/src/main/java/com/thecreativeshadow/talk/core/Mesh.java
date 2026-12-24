@@ -39,6 +39,13 @@ public final class Mesh {
         info.updated = now;
     }
 
+    /** The phones `id` said it hears directly, or null if its last hello is missing or too old. */
+    public synchronized Set<Long> neighbours(long id, long now) {
+        Info info = others.get(id);
+        if (info == null || now - info.updated > TIMEOUT_MS) return null;
+        return new HashSet<>(info.neighbours);
+    }
+
     public synchronized void forget(long id) {
         others.remove(id);
     }

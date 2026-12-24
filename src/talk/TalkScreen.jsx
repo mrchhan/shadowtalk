@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ShadowTalk } from './plugin.js';
+import { cloud } from './cloud/index.js';
 import { Wordmark } from './Wordmark.jsx';
-import { statusLine, sortPeople, describeVia, formatDuration, formatAgo } from './state.js';
+import { QrBox } from './Qr.jsx';
+import { statusLine, sortPeople, describeVia, formatDuration, formatAgo, internetText, channelQrText } from './state.js';
 
 function buzz(ms) { try { navigator.vibrate && navigator.vibrate(ms); } catch { /* no vibration */ } }
 
@@ -62,10 +64,63 @@ const TRANSPORT_TEXT = {
   wifi: { on: 'Wi-Fi: on', no_wifi: 'Wi-Fi: not connected', error: 'Wi-Fi: problem, retrying' },
 };
 
-export function TalkScreen({ state, clips, error, onDismissError, onLeave, onError }) {
+/** Team channels: every message from the last 24 hours, kept on the server, to play again. */
+function Replay({ replay, busyTalking, onRefresh }) {
+  const audio = useRef(null);
+  const [playing, setPlaying] = useState(null);
+  const [problem, setProblem] = useState('');
+
+  useEffect(() => () => { if (audio.current) audio.current.pause(); }, []);
+  // Live talk comes first: stop replay when someone talks.
+  useEffect(() => { if (busyTalking && audio.current) { audio.current.pause(); setPlaying(null); } }, [busyTalking]);
+
+  const play = async (clip) => {
+    setProblem('');
+    try {
+      if (audio.current) audio.current.pause();
+      const url = await cloud.replayUrl(clip);
+      const a = new Audio(url);
+      audio.current = a;
+      a.onended = () => setPlaying(null);
+      a.onerror = () => { setPlaying(null); setProblem('That message couldn’t be played. Check the internet and try again.'); };
+      setPlaying(clip.id);
+      await a.play();
+    } catch {
+      setPlaying(null);
+      setProblem('That message couldn’t be played. Check the internet and try again.');
+    }
+  };
+  const stop = () => { if (audio.current) audio.current.pause(); setPlaying(null); };
+
+  return (
+    <section className="st-card">
+      <div className="st-row st-between"><h3>Last 24 hours</h3><button className="st-btn st-small" onClick={onRefresh}>Refresh</button></div>
+      {problem && <div className="st-error">{problem}</div>}
+      {replay.length === 0
+        ? <p className="st-dim">Messages on this team channel stay on the server for 24 hours, so anyone in the team can catch up.</p>
+        : <ul className="st-clips">
+            {replay.map((c) => (
+              <li key={c.id}>
+                <div>
+                  <b>{c.name || 'Someone'}</b>
+                  <small> · {formatDuration(c.durationMs)} · {formatAgo(c.startedAt)}</small>
+                </div>
+                {playing === c.id
+                  ? <button className="st-btn st-small" onClick={stop}>Stop</button>
+                  : <button className="st-btn st-small" disabled={busyTalking} onClick={() => play(c)}>Play</button>}
+              </li>
+            ))}
+          </ul>}
+    </section>
+  );
+}
+
+export function TalkScreen({ state, label, clips, replay, error, onDismissError, onLeave, onError, onRefreshReplay }) {
   const status = statusLine(state);
   const people = sortPeople(state.peers);
   const t = state.transports || {};
+  const net = internetText(state);
+  const [showQr, setShowQr] = useState(false);
 
   return (
     <div className="st-talk">
@@ -74,7 +129,11 @@ export function TalkScreen({ state, clips, error, onDismissError, onLeave, onErr
         <button className="st-btn st-small" onClick={onLeave}>Leave</button>
       </header>
 
-      <div className="st-channel">Channel <b>{state.channel}</b> · you are <b>{state.name}</b></div>
+      {label
+        ? <div className="st-channel">Team channel <b>{label}</b> · you are <b>{state.name}</b></div>
+        : <div className="st-channel">Channel <b>{state.channel}</b> · you are <b>{state.name}</b>{' '}
+            <button className="st-linkbtn" onClick={() => setShowQr((v) => !v)}>{showQr ? 'hide QR' : 'show QR'}</button></div>}
+      {showQr && !label && <QrBox text={channelQrText(state.channel)} caption={`Scan to join channel ${state.channel}`} />}
       {state.preview && <div className="st-note">Browser preview: no voice is sent.</div>}
       {error && <div className="st-error" role="alert" onClick={onDismissError}>{error}</div>}
 
@@ -85,7 +144,7 @@ export function TalkScreen({ state, clips, error, onDismissError, onLeave, onErr
       <section className="st-card">
         <h3>On this channel</h3>
         {people.length === 0
-          ? <p className="st-dim">Nobody yet. Ask them to open Shadow Talk and type <b>{state.channel}</b>.</p>
+          ? <p className="st-dim">{label ? 'Nobody else is on this channel yet.' : <>Nobody yet. Ask them to open Shadow Talk and type <b>{state.channel}</b>.</>}</p>
           : <ul className="st-people">
               {people.map((p) => (
                 <li key={p.id} className={state.speaker && state.speaker.id === p.id ? 'st-speaking' : ''}>
@@ -96,11 +155,14 @@ export function TalkScreen({ state, clips, error, onDismissError, onLeave, onErr
         <p className="st-links">
           <span className={`st-link st-link-${t.nearby || 'off'}`}>{(TRANSPORT_TEXT.nearby[t.nearby]) || 'Bluetooth: starting'}</span>
           <span className={`st-link st-link-${t.wifi || 'off'}`}>{(TRANSPORT_TEXT.wifi[t.wifi]) || 'Wi-Fi: starting'}</span>
+          {net && <span className={`st-link st-link-${t.internet || 'off'}`}>{net}</span>}
         </p>
       </section>
 
+      {replay && cloud && <Replay replay={replay} busyTalking={!!(state.talking || state.speaker)} onRefresh={onRefreshReplay} />}
+
       <section className="st-card">
-        <h3>Recent messages</h3>
+        <h3>{replay ? 'On this phone' : 'Recent messages'}</h3>
         {clips.length === 0
           ? <p className="st-dim">The last 10 messages are kept on this phone so you can play them again.</p>
           : <ul className="st-clips">

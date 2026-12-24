@@ -140,13 +140,24 @@ final class AudioIO {
      * `hops` is how many phones the sound passed through; each one adds a frame (40 ms) of buffer, up to 3.
      */
     void beginBurst(int hops) {
-        burstFrames = 2 + Math.max(0, Math.min(hops, 3));
+        beginBurst(hops, false);
+    }
+
+    /**
+     * Same, for sound that may have come over the internet: it arrives four frames (160 ms) at a time,
+     * with more jitter, so wait for 8 frames (320 ms) first.
+     */
+    void beginBurst(int hops, boolean internet) {
+        int frames = 2 + Math.max(0, Math.min(hops, 3));
+        burstFrames = internet ? Math.max(frames, INTERNET_FRAMES) : frames;
         queue.offer(BURST_MARK);
     }
 
+    static final int INTERNET_FRAMES = 8;
+
     void play(short[] pcm8k) {
-        // Don't let a backlog build up (more than ~1 s): drop the oldest sound instead of falling behind.
-        while (queue.size() > 25) queue.poll();
+        // Don't let a backlog build up (more than ~1.2 s): drop the oldest sound instead of falling behind.
+        while (queue.size() > 30) queue.poll();
         queue.offer(pcm8k);
     }
 

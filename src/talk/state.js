@@ -24,7 +24,7 @@ export function normalizeName(text) {
   return String(text || '').replace(/\s+/g, ' ').trim().slice(0, 24);
 }
 
-const VIA_LABEL = { nearby: 'Bluetooth', wifi: 'Wi-Fi', relay: 'via another phone' };
+const VIA_LABEL = { nearby: 'Bluetooth', wifi: 'Wi-Fi', internet: 'Internet', relay: 'via another phone' };
 
 /**
  * "Wi-Fi", "Bluetooth and Wi-Fi", "via 2 phones" ... for the list of people on the channel.
@@ -71,4 +71,87 @@ export function formatAgo(timeMs, nowMs = Date.now()) {
   const h = Math.round(m / 60);
   if (h < 24) return `${h} h ago`;
   return `${Math.round(h / 24)} d ago`;
+}
+
+// ---------------- QR codes ----------------
+// A channel QR holds "shadowtalk:channel:HOME42"; a team invite QR holds "shadowtalk:team:K7RM3QXP".
+
+export function channelQrText(code) {
+  return `shadowtalk:channel:${normalizeChannel(code)}`;
+}
+
+export function teamQrText(inviteCode) {
+  return `shadowtalk:team:${normalizeInvite(inviteCode)}`;
+}
+
+/** Invite codes: same letters as channel codes, 6 to 12 of them. */
+export function normalizeInvite(text) {
+  return normalizeChannel(text);
+}
+
+export function isValidInvite(text) {
+  return normalizeInvite(text).length >= 6;
+}
+
+/**
+ * What a scanned QR code means: { kind: 'channel', code } or { kind: 'team', code }, or null.
+ * A bare code (someone made their own QR with just "HOME42") counts as a channel code.
+ */
+export function parseQr(text) {
+  const t = String(text || '').trim();
+  const m = /^shadowtalk:(channel|team):([A-Za-z0-9-]+)$/i.exec(t);
+  if (m) {
+    const code = normalizeChannel(m[2]);
+    if (m[1].toLowerCase() === 'team') return isValidInvite(code) ? { kind: 'team', code } : null;
+    return isValidChannel(code) ? { kind: 'channel', code } : null;
+  }
+  if (/^[A-Za-z0-9-]{4,12}$/.test(t) && isValidChannel(t)) return { kind: 'channel', code: normalizeChannel(t) };
+  return null;
+}
+
+// ---------------- teams ----------------
+
+/** Owners and managers can add channels, show the invite code and remove people. */
+export function canManage(role) {
+  return role === 'owner' || role === 'manager';
+}
+
+const ROLE_LABEL = { owner: 'Owner', manager: 'Manager', member: 'Member' };
+export function roleLabel(role) {
+  return ROLE_LABEL[role] || 'Member';
+}
+
+/** Tidy a team or channel name: trimmed, single spaces, 2 to 40 characters. */
+export function normalizeTitle(text) {
+  return String(text || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+}
+
+export function isValidTitle(text) {
+  return normalizeTitle(text).length >= 2;
+}
+
+const INTERNET_TEXT = {
+  starting: 'Internet: connecting',
+  connecting: 'Internet: connecting',
+  on: 'Internet: on',
+  offline: 'Internet: no connection, nearby only',
+  signed_out: 'Internet: sign in again',
+  no_access: 'Internet: not a member of this channel',
+  not_set_up: 'Internet: not set up in this build',
+  error: 'Internet: problem, retrying',
+};
+
+/** The internet chip under "On this channel", or '' on a plain channel code. */
+export function internetText(state) {
+  if (!state || !state.internet) return '';
+  const s = (state.transports && state.transports.internet) || 'starting';
+  return INTERNET_TEXT[s] || 'Internet: ' + s;
+}
+
+/** Replay clips from the last 24 hours only, newest first. */
+export function recentReplay(clips = [], nowMs = Date.now()) {
+  const day = 24 * 60 * 60 * 1000;
+  return clips
+    .filter((c) => c && c.startedAt && nowMs - c.startedAt < day)
+    .sort((a, b) => b.startedAt - a.startedAt);
 }

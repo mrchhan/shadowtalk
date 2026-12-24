@@ -148,9 +148,11 @@ public class ShadowTalkPlugin extends Plugin {
             call.reject("The microphone permission is needed to talk.", "no_microphone");
             return;
         }
+        // Team channels also talk over the internet; `cloud` holds the server's settings (see CloudLinks).
+        JSObject cloud = call.getObject("cloud", null);
         TalkService.observer = observer;
         try {
-            TalkService.start(getContext(), channel, name);
+            TalkService.start(getContext(), channel, name, cloud == null ? null : cloud.toString());
         } catch (Exception e) {
             call.reject("Could not start Shadow Talk: " + e.getMessage(), "start_failed", e);
             return;
@@ -160,9 +162,19 @@ public class ShadowTalkPlugin extends Plugin {
         s.put("channel", channel);
         s.put("name", name);
         s.put("talking", false);
+        s.put("internet", cloud != null);
         s.put("speaker", JSONObject.NULL);
         s.put("peers", new JSArray());
         call.resolve(s);
+    }
+
+    /** A renewed sign-in token for the internet link (they last about an hour). */
+    @PluginMethod
+    public void setToken(PluginCall call) {
+        TalkEngine e = TalkService.engine;
+        String token = call.getString("token", "");
+        if (e != null && token.length() > 0) e.setToken(token);
+        call.resolve();
     }
 
     @PluginMethod

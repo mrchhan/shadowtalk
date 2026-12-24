@@ -17,10 +17,12 @@ export class ShadowTalkWeb extends WebPlugin {
   async checkPermissions() { return { microphone: 'granted', nearby: 'granted', notifications: 'granted' }; }
   async requestPermissions() { return this.checkPermissions(); }
 
-  async join({ channel, name }) {
-    Object.assign(this.s, { joined: true, channel, name, talking: false, speaker: null, peers: [] });
+  async join({ channel, name, cloud }) {
+    const transports = { nearby: 'preview', wifi: 'preview' };
+    if (cloud) transports.internet = 'on';
+    Object.assign(this.s, { joined: true, channel, name, internet: !!cloud, transports, talking: false, speaker: null, peers: [] });
     this.emit();
-    this.timers.push(setTimeout(() => { this.s.peers = [{ id: 'test', name: 'Test phone', via: ['wifi'], hops: 0 }]; this.emit(); }, 1200));
+    this.timers.push(setTimeout(() => { this.s.peers = [{ id: 'test', name: 'Test phone', via: this.s.internet ? ['internet'] : ['wifi'], hops: 0 }]; this.emit(); }, 1200));
     return { ...this.s };
   }
 
@@ -48,6 +50,7 @@ export class ShadowTalkWeb extends WebPlugin {
   }
 
   async getState() { return { ...this.s }; }
+  async setToken() { return {}; }
   async listClips() { return { clips: this.clips }; }
   async playClip() { return {}; }
   async stopClip() { return {}; }

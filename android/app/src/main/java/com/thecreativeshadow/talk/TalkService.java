@@ -23,6 +23,7 @@ public class TalkService extends Service {
     static final String ACTION_STOP = "com.thecreativeshadow.talk.STOP";
     static final String EXTRA_CHANNEL = "channel";
     static final String EXTRA_NAME = "name";
+    static final String EXTRA_CLOUD = "cloud";
     private static final String NOTIFY_CHANNEL = "shadowtalk";
     private static final int NOTIFY_ID = 4711;
     private static final String TAG = "ShadowTalkService";
@@ -33,12 +34,19 @@ public class TalkService extends Service {
     static volatile TalkEngine.Observer observer;
 
     private PowerManager.WakeLock wakeLock;
+    private static String engineKey = "";
 
     static void start(Context context, String channel, String name) {
+        start(context, channel, name, null);
+    }
+
+    /** `cloud` (JSON text) turns on internet talk for a team channel; null for nearby only. */
+    static void start(Context context, String channel, String name, String cloud) {
         Intent i = new Intent(context, TalkService.class)
             .setAction(ACTION_START)
             .putExtra(EXTRA_CHANNEL, channel)
-            .putExtra(EXTRA_NAME, name);
+            .putExtra(EXTRA_NAME, name)
+            .putExtra(EXTRA_CLOUD, cloud);
         context.startForegroundService(i);
     }
 
@@ -52,11 +60,25 @@ public class TalkService extends Service {
         if (ACTION_START.equals(action)) {
             String channel = intent.getStringExtra(EXTRA_CHANNEL);
             String name = intent.getStringExtra(EXTRA_NAME);
-            goForeground(channel);
+            String cloud = intent.getStringExtra(EXTRA_CLOUD);
+            JSONObject cloudCfg = null;
+            try {
+                if (cloud != null) cloudCfg = new JSONObject(cloud);
+            } catch (Exception e) {
+                Log.w(TAG, "cloud settings", e);
+            }
+            String label = cloudCfg != null && cloudCfg.optString("label").length() > 0 ? cloudCfg.optString("label") : "channel " + channel;
+            goForeground(label);
             TalkEngine old = engine;
-            if (old != null && old.channel.equals(channel) && old.name.equals(name) && old.isRunning()) return START_NOT_STICKY;
+            String key = channel + "|" + name + "|" + (cloudCfg == null ? "" : cloudCfg.optString("channelId"));
+            if (old != null && key.equals(engineKey) && old.isRunning()) {
+                // Same channel again (for example after the screen reloaded): keep it, but take a newer sign-in.
+                if (cloudCfg != null && cloudCfg.optString("token").length() > 0) old.setToken(cloudCfg.optString("token"));
+                return START_NOT_STICKY;
+            }
             if (old != null) old.stop();
-            TalkEngine e = new TalkEngine(this, channel, name, forwarder);
+            engineKey = key;
+            TalkEngine e = new TalkEngine(this, channel, name, forwarder, CloudLinks.factory(this, cloudCfg));
             engine = e;
             e.start();
             holdWakeLock();
@@ -130,7 +152,7 @@ public class TalkService extends Service {
         Notification n = new Notification.Builder(this, NOTIFY_CHANNEL)
             .setSmallIcon(getResources().getIdentifier("ic_stat_talk", "drawable", getPackageName()))
             .setContentTitle("Shadow Talk is on")
-            .setContentText("Listening on channel " + channel)
+            .setContentText("Listening on " + channel)
             .setOngoing(true)
             .setContentIntent(openPi)
             .addAction(new Notification.Action.Builder(null, "Leave", stopPi).build())

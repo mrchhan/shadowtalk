@@ -14,8 +14,9 @@ import java.util.List;
 import org.json.JSONObject;
 
 /**
- * The last few messages, kept on this phone only (app storage, nothing uploaded), so someone who
- * missed a call can play it again. Each message is a WAV file plus a small JSON file with who said it.
+ * The last few messages, kept on this phone (app storage), so someone who missed a call can play it
+ * again. Each message is a WAV file plus a small JSON file with who said it. On a team channel the
+ * engine also uploads your own messages for the team's 24-hour replay; on a channel code nothing leaves the phone.
  */
 final class ClipStore {
     static final int KEEP = 10;
@@ -80,9 +81,9 @@ final class ClipStore {
         if (l != null) l.onPlaybackChanged(id);
     }
 
-    /** Save a finished message (very short presses are skipped) and keep only the newest ten. */
-    synchronized boolean save(Recording r) {
-        if (r == null || r.durationMs() < 300) return false;
+    /** Save a finished message (very short presses are skipped) and keep only the newest ten. Returns its id, or null. */
+    synchronized String save(Recording r) {
+        if (r == null || r.durationMs() < 300) return null;
         String id = r.startedAt + "-" + (r.fromMe ? "me" : "them");
         try {
             byte[] data = Audio.toLittleEndian(r.pcm, r.length);
@@ -101,10 +102,20 @@ final class ClipStore {
             }
         } catch (Exception e) {
             Log.w(TAG, "save", e);
-            return false;
+            return null;
         }
         prune();
-        return true;
+        return id;
+    }
+
+    File wavFile(String id) {
+        return new File(dir, id + ".wav");
+    }
+
+    /** The saved details of one message (name, startedAt, durationMs, fromMe), or an empty object. */
+    synchronized JSONObject meta(String id) {
+        for (JSONObject o : list()) if (id.equals(o.optString("id"))) return o;
+        return new JSONObject();
     }
 
     /** Newest first. */

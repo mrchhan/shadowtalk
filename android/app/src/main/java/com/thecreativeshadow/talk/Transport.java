@@ -4,9 +4,10 @@ package com.thecreativeshadow.talk;
 interface Transport {
     String NEARBY = "nearby";
     String WIFI = "wifi";
+    String INTERNET = "internet";
 
     interface Listener {
-        /** Bytes arrived. `link` names where from ("n:<endpoint>" for Nearby, "w" for Wi-Fi). */
+        /** Bytes arrived. `link` names where from ("n:<endpoint>" for Nearby, "w" for Wi-Fi, "i" for the internet). */
         void onBytes(String transport, String link, byte[] data, int length);
 
         /** A direct Nearby connection to phone `peerId` opened or closed. */
