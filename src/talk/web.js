@@ -20,7 +20,7 @@ export class ShadowTalkWeb extends WebPlugin {
   async join({ channel, name }) {
     Object.assign(this.s, { joined: true, channel, name, talking: false, speaker: null, peers: [] });
     this.emit();
-    this.timers.push(setTimeout(() => { this.s.peers = [{ id: 'test', name: 'Test phone', via: ['wifi'] }]; this.emit(); }, 1200));
+    this.timers.push(setTimeout(() => { this.s.peers = [{ id: 'test', name: 'Test phone', via: ['wifi'], hops: 0 }]; this.emit(); }, 1200));
     return { ...this.s };
   }
 

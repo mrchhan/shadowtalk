@@ -26,9 +26,12 @@ export function normalizeName(text) {
 
 const VIA_LABEL = { nearby: 'Bluetooth', wifi: 'Wi-Fi', relay: 'via another phone' };
 
-/** "Wi-Fi", "Bluetooth and Wi-Fi", ... for the list of people on the channel. */
-export function describeVia(via = []) {
-  const labels = [...new Set(via)].map((v) => VIA_LABEL[v] || v);
+/**
+ * "Wi-Fi", "Bluetooth and Wi-Fi", "via 2 phones" ... for the list of people on the channel.
+ * `hops` is how many phones pass their voice on to you (0 or missing when you hear them directly).
+ */
+export function describeVia(via = [], hops = 0) {
+  const labels = [...new Set(via)].map((v) => (v === 'relay' && hops > 1 ? `via ${hops} phones` : VIA_LABEL[v] || v));
   if (labels.length <= 1) return labels[0] || '';
   return labels.slice(0, -1).join(', ') + ' and ' + labels[labels.length - 1];
 }
